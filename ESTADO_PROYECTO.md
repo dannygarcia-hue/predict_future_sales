@@ -3,11 +3,12 @@
 Documento de continuidad. Registra **las decisiones y su justificación**, no solo lo que se
 hizo. Se actualiza al cerrar cada fase.
 
-- **Proyecto:** #1 Exploratory Data Analysis (cerrado) · #2 Pipeline de Machine Learning (en curso)
+- **Proyecto:** #1 EDA (cerrado) · #2 Pipeline de Machine Learning (cerrado) · #3 API y Web App (en curso)
 - **Dataset:** [Predict Future Sales](https://www.kaggle.com/competitions/competitive-data-science-predict-future-sales) (Kaggle, 1C Company)
 - **Autor:** Danny García — Maestría · 4T 2026 · Product Management · Clase Cloud
 - **Tipo de problema:** pronóstico de series de tiempo jerárquico (tienda × producto), mensual
 - **Objetivo final de la competencia:** predecir `item_cnt_month` de noviembre de 2015 (mes 34)
+- **Plan del Proyecto #3:** `../PLAN_PROYECTO_3.md` y `../GUION_VIDEO.md` (fuera del repo)
 - **Método de referencia:** [`references/TRANSFERENCIA_METODO.md`](references/TRANSFERENCIA_METODO.md) (proyecto `house_pricing`)
 - **Entorno:** conda `env_predict_future_sales`, Python 3.11.18
 - **Repositorio:** <https://github.com/dannygarcia-hue/predict_future_sales>
@@ -24,8 +25,16 @@ hizo. Se actualiza al cerrar cada fase.
 | 3 · Pipeline de sklearn (`03_feature_creation`) | **Cerrada** | 2026-11-20 |
 | 4 · Torneo de modelos (`04_model_training_n_tunning`) | **Cerrada** | 2026-11-20 |
 | 5 · Inferencia (`05_inference_calculation`) | **Cerrada** | 2026-11-20 |
+| **P#3** · 1 · Datos ligeros de la webapp | **Cerrada** | 2026-12-07 |
+| **P#3** · 2 · API de prediccion | Pendiente | — |
+| **P#3** · 3 · Web app | Pendiente | — |
+| **P#3** · 4 · Capturas y video | Pendiente | — |
 
-**Alcance acordado:** Proyectos #1 y #2. El #2 (`references/Proyecto_2_Pipeline_Predict_Future_Sales.pdf`)
+**Alcance acordado:** Proyectos #1, #2 y #3. El #3 se construye en **dos repositorios
+nuevos e independientes**; de este repo solo sale el `.pkl` y los datos ligeros del
+dashboard. Lo realiza **una sola persona**.
+
+**Alcance original:** Proyectos #1 y #2. El #2 (`references/Proyecto_2_Pipeline_Predict_Future_Sales.pdf`)
 pide cuatro notebooks encadenados, de la ingeniería de características a la inferencia sobre
 `test.csv`, con dos artefactos `.pkl` y un `.csv` de predicciones.
 
@@ -340,10 +349,92 @@ sobre los datos completos usaría las filas de validación para elegir.
 
 ---
 
-## 5. Pendientes
+## 7. Decisiones del Proyecto #3 (fase 1)
+
+El Proyecto #3 pide un API y una webapp en repositorios aparte. De **este** repositorio sale
+lo que esas dos piezas necesitan y que solo aqui puede generarse, porque es el unico sitio
+con los datos crudos.
+
+### 7.1 Que se genero, y por que vive en el paquete
+
+`predict_future_sales/datos_webapp.py` tiene la logica y
+`scripts/generar_datos_webapp.py` es el adaptador de consola. Es la misma regla que el resto
+del proyecto: un `.pkl` no guarda el codigo de las clases, y una prueba no puede importar un
+script.
+
+Salidas en `data/processed/webapp/`, **8.49 MB** frente a los 94.60 MB de `sales_train.csv`:
+
+| Archivo | Filas | Tamano |
+|---|---|---|
+| `panel_mensual.parquet` | 1 609 124 | 6.88 MB |
+| `productos.csv` | 22 170 | 1.59 MB |
+| `tiendas.csv` | 60 | 0.01 MB |
+| `categorias.csv` | 84 | 0.01 MB |
+| `meses.csv` | 35 | 0.00 MB |
+
+Quedan **ignorados por `.gitignore`** (`data/**`), que es lo correcto: viajan al repositorio
+de la webapp, no a este. Lo que se versiona aqui es el codigo que los reproduce.
+
+### 7.2 El panel guarda solo lo observado
+
+Un par tienda-producto que no aparece en un mes vendio cero. Guardar esos ceros
+multiplicaria por siete el archivo sin anadir informacion: el cero es implicito y la webapp
+lo rellena al agregar.
+
+### 7.3 Las unidades negativas se conservan
+
+Son las 7 356 devoluciones de §2.3. Recortarlas a cero inflaria las ventas y contradiria el
+EDA, que las documento como legitimas.
+
+### 7.4 Las cuatro tiendas duplicadas se marcan, no se fusionan
+
+El hallazgo de §2.4 —`shop_id` no es una identidad estable de sucursal— tenia dos salidas
+malas: fusionarlas rompe la prediccion, porque el modelo predice por `shop_id`; ignorarlas
+obliga a redescubrir el problema dentro del dashboard.
+
+`tiendas.csv` lleva una columna **`shop_id_canonico`** con los cuatro pares (0→57, 1→58,
+11→10, 40→39) y una **`en_test`** con las 42 tiendas presentes en `test.csv`. El dato queda
+en los datos; la decision de agrupar o no la toma la webapp, informada.
+
+### 7.5 La traduccion es parcial y declarada
+
+Las **60 tiendas** (con ciudad y tipo de local) y las **84 categorias** (con su grupo de
+negocio) se traducen al espanol. Los **22 170 productos** se quedan en su idioma original y
+se muestran junto a su ID, que es lo que pide el inciso 2.d.vi del enunciado: traducirlos no
+es viable ni aporta, porque se buscan por nombre original o por ID.
+
+El `grupo_es` de cada categoria es la traduccion fiel del tipo ruso (la parte anterior al
+guion), el mismo criterio que usa `extraer_tipo_categoria` dentro del pipeline. Una prueba
+falla si queda cirilico en alguna traduccion.
+
+### 7.6 La entrada del pipeline son dos columnas
+
+Verificado ejecutandolo: `pipeline.predict(X)` necesita **`shop_id` e `item_id`**, y
+`date_block_num` es opcional (se rellena con 34). Todo lo demas —categoria, calendario,
+rezagos, medias moviles— lo deriva por dentro.
+
+Consecuencia para el Proyecto #3: la tabla de columnas de entrada del README del API tiene
+**tres filas**, no las ocho del ejemplo del enunciado, y el formulario de la webapp no
+pregunta el historial ni el precio: los muestra calculados, en secciones de solo lectura. La
+nota al pie del inciso 2.e autoriza esto y exige documentarlo.
+
+Medidas del artefacto, para no volver a tomarlas: carga **0.8 s**, predice **0.36 s con
+1 000 filas**, y un `item_id` inexistente devuelve 0.0374 en vez de fallar.
+
+### 7.7 `pyarrow` entra al entorno
+
+`pyarrow==26.0.1`, fijado en `requirements.txt` en el mismo paso. Lo necesita el panel en
+parquet, y la webapp lo requiere igual porque `st.dataframe` lo pide.
+
+---
+
+## 8. Pendientes
 
 - [x] Ejecutar `notebooks/01_exploratory_data_analysis.ipynb` completo.
 - [x] Fijar fuente con cobertura cirílica para matplotlib.
 - [x] Definir y escribir el criterio de selección de series representativas para ACF/PACF.
 - [ ] Screenshot del `git pull` para el entregable 3.
 - [ ] Fase 2 (limpieza), si se amplía el alcance: ver la lista de reservas al final del notebook.
+- [ ] **Commitear la fase 1 del Proyecto #3**: `predict_future_sales/datos_webapp.py`,
+      `scripts/generar_datos_webapp.py`, `tests/test_datos_webapp.py` y `requirements.txt`.
+- [ ] Proyecto #3, fase 2: el repositorio del API. Plan en `../PLAN_PROYECTO_3.md`.

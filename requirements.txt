@@ -32,6 +32,11 @@ notebook==7.6.5
 # arrastre es fragil.
 joblib==1.6.0
 
+# --- Datos ligeros de la webapp (Proyecto #3) ---
+# Lo necesita `scripts/generar_datos_webapp.py` para escribir el panel mensual
+# en parquet. La webapp lo requiere igual: `st.dataframe` lo pide.
+pyarrow==26.0.1
+
 # --- Utilidades y calidad ---
 loguru==0.8.0
 python-dotenv==1.2.4
